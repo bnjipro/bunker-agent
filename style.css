@@ -140,3 +140,44 @@ h1 {
 }
 #erreur[hidden] { display: none; }
 #erreur code { color: #f1e6c0; }
+
+/* ----- Munitions ----- */
+#hud {
+  position: fixed;
+  left: 24px;
+  bottom: 18px;
+  pointer-events: none;
+  text-shadow: 2px 2px 0 #000;
+}
+#munitions {
+  font-size: 44px;
+  line-height: 1;
+  color: #f1e6c0;
+}
+#munitions b { font-weight: normal; font-size: 56px; }
+#munitions span { color: #9fb3c8; margin-left: 6px; }
+#balles { display: flex; gap: 4px; margin-bottom: 6px; }
+#balles i {
+  width: 7px;
+  height: 20px;
+  background: linear-gradient(#e8c25a 0 35%, #b08a2e 35%);
+  border-radius: 3px 3px 0 0;
+  box-shadow: 1px 1px 0 #000;
+}
+#balles i.vide { background: rgba(255, 255, 255, 0.15); }
+#infoArme {
+  min-height: 26px;
+  font-size: 26px;
+  color: #ff6b5e;
+  letter-spacing: 2px;
+}
+#sonCoupe {
+  position: fixed;
+  right: 24px;
+  top: 16px;
+  font-size: 24px;
+  color: #ff6b5e;
+  text-shadow: 2px 2px 0 #000;
+  pointer-events: none;
+}
+#sonCoupe[hidden] { display: none; }

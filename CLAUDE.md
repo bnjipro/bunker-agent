@@ -13,7 +13,10 @@ années 90 : graphismes low-poly, textures en gros pixels, rendu en basse résol
 - `style.css` : plein écran, rendu pixelisé (`image-rendering: pixelated`), viseur, écran « dossier top secret ».
 - `niveau.js` : **la carte** (grille de caractères `CARTE`, légende en commentaire en haut du fichier),
   `TAILLE_CASE` (4 m), `HAUTEUR_MUR`, et `lireCarte()` qui analyse la grille. Aucun lien avec Three.js.
-- `jeu.js` : tout le reste (rendu, construction du niveau, textures, collisions, contrôles, arme, neige, boucle).
+- `jeu.js` : tout le reste (rendu, construction du niveau, textures, collisions, contrôles, arme, tir, neige, boucle).
+- `son.js` : tous les sons, **fabriqués par le code** avec Web Audio (bruit blanc filtré + oscillateurs),
+  aucun fichier audio. Fonctions : `demarrerSon`, `basculerSon`, `ambiance`, `tir`, `clicVide`,
+  `recharger`, `impact(matiere, distance)`, `pas(surface, course)`.
 
 ## Lancer le jeu
 Le double-clic sur `index.html` ne marche pas (modules ES bloqués en `file://`) :
@@ -43,6 +46,22 @@ python3 -m http.server 8000
   sur le toit du bunker. Brouillard et lumière ambiante s'assombrissent quand on entre.
 - Décor aléatoire mais **déterministe** (`creerHasard(1990)`) : même placement à chaque chargement.
 
+## Étape 2 : tir et son
+- Clic gauche = tirer (seulement souris capturée), `R` = recharger, `M` = couper le son
+  (`e.key`, donc la lettre imprimée, quel que soit le clavier).
+- Pistolet : chargeur de `CHARGEUR` (7) balles, réserve `RESERVE_DEPART` (70), `CADENCE` minimale entre deux tirs,
+  rechargement automatique si on tire à vide. Munitions affichées en bas à gauche (`majHud`).
+- Le tir lance un rayon depuis le centre de l'écran (`Raycaster`) sur `cibles` (tous les meshes du décor,
+  collectés après la construction). À l'impact : trou de balle (réserve de `NB_IMPACTS` traces recyclées,
+  sauf sur la neige et les sapins), éclats de la couleur de la matière, son selon la matière.
+- La matière vient du matériau touché (table `MATIERES` : béton, bois, métal, neige, sapin, rocher, verre).
+  Tirer sur un néon le casse et éteint sa lumière (`tube.userData.lumiere`).
+- Effets : recul de l'arme, éclair au bout du silencieux (`flash`, dans `sceneArme`), lueur `lumiereTir`
+  (toujours présente, intensité 0 au repos : ajouter/retirer une lumière ferait recompiler les shaders).
+- Ambiance sonore : vent dehors (rafales), bourdonnement des néons dedans, pas qui crissent dans la neige
+  ou claquent sur le béton.
+- Le navigateur n'autorise le son qu'après un clic : `son.demarrerSon()` est appelé au clic sur l'écran de départ.
+
 ## Conventions
 - Code et commentaires en français.
 - Réglages (vitesses, sensibilité, `ECHELLE_RENDU`, neige, couleurs) en haut de `jeu.js`.
@@ -50,4 +69,4 @@ python3 -m http.server 8000
   `__jeu.partie.active`, `__jeu.touches` (un `Set` de codes de touches, utile pour simuler des appuis).
 
 ## Pistes pour la suite
-Tir (impacts, recul, munitions), ennemis, portes qui s'ouvrent, sons, objectifs de mission, HUD.
+Ennemis (gardes), munitions à ramasser, portes qui s'ouvrent, objectifs de mission, barils qui explosent.

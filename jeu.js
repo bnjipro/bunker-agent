@@ -1,9 +1,10 @@
 // =====================================================================
 //  Bunker Agent — jeu de tir à la première personne, style années 90
-//  jeu.js : scène, construction du niveau, contrôles, collisions, arme
+//  jeu.js : scène, construction du niveau, contrôles, collisions, arme, tir
 // =====================================================================
 import * as THREE from 'three';
 import { CARTE, TAILLE_CASE as C, HAUTEUR_MUR as H, lireCarte } from './niveau.js';
+import * as son from './son.js';
 
 // ------------------------------- Réglages -----------------------------
 const VITESSE_MARCHE = 4.2;      // m/s
@@ -22,6 +23,13 @@ const HAUT_NEIGE = 18;           // hauteur d'où tombent les flocons
 const VENT = 0.6;                // dérive des flocons (m/s)
 const COULEUR_CIEL = new THREE.Color(0xc3ccd6);
 const COULEUR_DEDANS = new THREE.Color(0x3a3f46);   // brouillard dans le bunker
+// Arme
+const CHARGEUR = 7;              // balles par chargeur
+const RESERVE_DEPART = 70;       // balles de rechange au départ
+const CADENCE = 0.18;            // secondes minimum entre deux tirs
+const DUREE_RECHARGE = 1.3;      // secondes
+const PORTEE_TIR = 120;          // mètres
+const NB_IMPACTS = 80;           // traces de balles gardées sur les murs (les plus anciennes disparaissent)
 
 // ------------------------------- Niveau -------------------------------
 const niveau = lireCarte(CARTE);
@@ -163,6 +171,17 @@ const mat = {
   lampe: new THREE.MeshBasicMaterial({ color: 0xfff4d6 }),
   supportLampe: new THREE.MeshLambertMaterial({ color: 0x3b3e42 }),
 };
+
+// Matière de chaque matériau : choisit le son et les éclats à l'impact d'une balle
+const MATIERES = new Map([
+  [mat.beton, 'beton'], [mat.plafond, 'beton'], [mat.sol, 'beton'],
+  [mat.toitNeige, 'neige'], [mat.neige, 'neige'],
+  [mat.caisseBois, 'bois'], [mat.caisseVerte, 'bois'], [mat.tronc, 'bois'],
+  [mat.porte, 'metal'], [mat.baril, 'metal'], [mat.cerclage, 'metal'], [mat.supportLampe, 'metal'],
+  [mat.sapin, 'sapin'], [mat.neigeSapin, 'sapin'], [mat.rocher, 'rocher'], [mat.lampe, 'verre'],
+]);
+mat.lampeCassee = new THREE.MeshLambertMaterial({ color: 0x2a2a2a });
+MATIERES.set(mat.lampeCassee, 'metal');
 
 // ------------------------------ Collisions ----------------------------
 // Chaque obstacle est un rectangle vu du dessus. On les range par case pour
@@ -332,6 +351,7 @@ function creerLampe(x, z) {
   const lumiere = new THREE.PointLight(0xffeccc, 16, 16, 1.6);
   lumiere.position.set(x, H - 0.5, z);
   scene.add(lumiere);
+  tube.userData.lumiere = lumiere;                  // un tir sur le néon l'éteint
   lampes.push(lumiere);
 }
 
@@ -369,6 +389,10 @@ const sol = new THREE.Mesh(new THREE.PlaneGeometry(largeurMonde, profondeurMonde
 sol.position.set(largeurMonde / 2, 0, profondeurMonde / 2);
 sol.receiveShadow = true;
 scene.add(sol);
+
+// Tout ce que les balles peuvent toucher (avant d'ajouter la neige qui tombe)
+const cibles = [];
+scene.traverse((o) => { if (o.isMesh) cibles.push(o); });
 
 // ------------------------------ Neige qui tombe -----------------------
 const posFlocons = new Float32Array(NB_FLOCONS * 3);
@@ -439,6 +463,33 @@ const arme = new THREE.Group();
   ajout(new THREE.BoxGeometry(0.1, 0.1, 0.06), poignet, 0.004, -0.12, 0.13, -0.28);  // poignet de chemise
   ajout(new THREE.BoxGeometry(0.11, 0.11, 0.34), manche, 0.004, -0.15, 0.3, -0.28);  // manche de smoking
 }
+// Éclair au bout du silencieux (deux plans en croix, couleurs additionnées)
+const texFlash = textureCanvas(32, (g, t) => {
+  const d = g.createRadialGradient(t / 2, t / 2, 0, t / 2, t / 2, t / 2);
+  d.addColorStop(0, 'rgba(255,255,230,1)');
+  d.addColorStop(0.35, 'rgba(255,200,90,0.9)');
+  d.addColorStop(1, 'rgba(255,120,0,0)');
+  g.fillStyle = d;
+  g.beginPath();
+  for (let i = 0; i < 10; i++) {                    // étoile à 5 branches
+    const a = (i / 10) * Math.PI * 2, r = i % 2 ? t * 0.18 : t * 0.5;
+    g.lineTo(t / 2 + Math.cos(a) * r, t / 2 + Math.sin(a) * r);
+  }
+  g.fill();
+});
+const flash = new THREE.Group();
+{
+  const m = new THREE.MeshBasicMaterial({ map: texFlash, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(0.13, 0.13), m);
+  const cote = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.08), m);
+  cote.rotation.y = Math.PI / 2;
+  cote.position.z = -0.05;
+  flash.add(face, cote);
+}
+flash.position.set(0, 0.032, -0.37);
+flash.visible = false;
+arme.add(flash);
+
 const POSE_ARME = new THREE.Vector3(0.26, -0.24, -0.55);
 arme.position.copy(POSE_ARME);
 arme.rotation.y = 0.06;
@@ -456,6 +507,14 @@ const joueur = {
 for (let i = 0; i < NB_FLOCONS; i++) relancerFlocon(i, false);
 
 const partie = { active: false, dedans: 0 };
+const etatArme = {
+  chargeur: CHARGEUR,
+  reserve: RESERVE_DEPART,
+  dernierTir: -1,
+  recul: 0,           // 1 juste après un tir, retombe à 0
+  recharge: 0,        // temps restant de rechargement (0 = pas en train de recharger)
+  flash: 0,           // temps restant d'affichage de l'éclair
+};
 const touches = new Set();
 
 function enfoncee(...codes) { return codes.some((c) => touches.has(c)); }
@@ -506,19 +565,181 @@ function mettreAJourJoueur(dt) {
   deplacer(joueur.vx * dt, joueur.vz * dt);
 
   const v = Math.hypot(joueur.vx, joueur.vz);
+  const pasAvant = Math.floor(joueur.pas / Math.PI);
   joueur.pas += dt * v * 1.9;
+  if (Math.floor(joueur.pas / Math.PI) !== pasAvant && v > 1) {
+    son.pas(partie.dedans > 0.5 ? 'beton' : 'neige', course && v > 5);
+  }
   const amplitude = Math.min(v / VITESSE_MARCHE, 1.4);
 
   camera.position.set(joueur.x, HAUTEUR_YEUX + Math.abs(Math.sin(joueur.pas)) * 0.05 * amplitude, joueur.z);
   camera.rotation.set(joueur.tangage, joueur.lacet, 0);
 
-  // L'arme se balance au rythme des pas
+  // L'arme se balance au rythme des pas, recule au tir, plonge pendant le rechargement
+  const r = etatArme.recul;
+  const plonge = etatArme.recharge > 0 ? Math.sin(Math.PI * (1 - etatArme.recharge / DUREE_RECHARGE)) : 0;
   arme.position.set(
     POSE_ARME.x + Math.sin(joueur.pas) * 0.012 * amplitude,
-    POSE_ARME.y - Math.abs(Math.cos(joueur.pas)) * 0.014 * amplitude - (course && v > 5 ? 0.03 : 0),
-    POSE_ARME.z,
+    POSE_ARME.y - Math.abs(Math.cos(joueur.pas)) * 0.014 * amplitude - (course && v > 5 ? 0.03 : 0) - plonge * 0.22,
+    POSE_ARME.z + r * 0.07,
   );
+  arme.rotation.set(r * 0.3 - plonge * 0.6, 0.06, plonge * 0.5);
 }
+
+// -------------------------------- Tir ---------------------------------
+const raycaster = new THREE.Raycaster();
+raycaster.far = PORTEE_TIR;
+const CENTRE_ECRAN = new THREE.Vector2(0, 0);
+const lumiereTir = new THREE.PointLight(0xffc878, 0, 9, 2);   // éclaire les alentours au tir
+scene.add(lumiereTir);
+
+function tirer() {
+  if (!partie.active || etatArme.recharge > 0) return;
+  const maintenant = horloge.elapsedTime;
+  if (maintenant - etatArme.dernierTir < CADENCE) return;
+  etatArme.dernierTir = maintenant;
+  if (etatArme.chargeur === 0) {
+    son.clicVide();
+    recharger();
+    return;
+  }
+  etatArme.chargeur--;
+  etatArme.recul = 1;
+  etatArme.flash = 0.05;
+  flash.rotation.z = Math.random() * Math.PI;
+  joueur.tangage = Math.min(1.45, joueur.tangage + 0.012);   // léger relèvement du canon
+  son.tir();
+
+  camera.updateMatrixWorld();
+  raycaster.setFromCamera(CENTRE_ECRAN, camera);
+  const touche = raycaster.intersectObjects(cibles, false)[0];
+  if (touche) impact(touche);
+  majHud();
+}
+
+function recharger() {
+  if (etatArme.recharge > 0 || etatArme.chargeur === CHARGEUR || etatArme.reserve === 0) return;
+  etatArme.recharge = DUREE_RECHARGE;
+  son.recharger();
+  majHud();
+}
+
+function mettreAJourArme(dt) {
+  etatArme.recul *= Math.exp(-12 * dt);
+  etatArme.flash -= dt;
+  flash.visible = etatArme.flash > 0;
+  lumiereTir.intensity = etatArme.flash > 0 ? 5 : 0;
+  lumiereTir.position.copy(camera.position).addScaledVector(camera.getWorldDirection(new THREE.Vector3()), 0.8);
+  if (etatArme.recharge > 0) {
+    etatArme.recharge -= dt;
+    if (etatArme.recharge <= 0) {
+      etatArme.recharge = 0;
+      const n = Math.min(CHARGEUR - etatArme.chargeur, etatArme.reserve);
+      etatArme.chargeur += n;
+      etatArme.reserve -= n;
+      majHud();
+    }
+  }
+}
+
+// ----- Impacts : trace sur la surface, éclats, son -----
+// Trou de balle : centre noir, bord irrégulier plus clair (texture 16 × 16 pixels)
+const texTrace = textureCanvas(16, (g, t) => {
+  const img = g.createImageData(t, t);
+  for (let y = 0; y < t; y++) {
+    for (let x = 0; x < t; x++) {
+      const d = Math.hypot(x - 7.5, y - 7.5) + (hasardTex() - 0.5) * 2.5;
+      const k = (y * t + x) * 4;
+      const fond = d < 2.5;                         // trou
+      const bord = d < 6;                           // béton éclaté autour
+      img.data[k] = img.data[k + 1] = img.data[k + 2] = fond ? 10 : 45;
+      img.data[k + 3] = fond ? 255 : bord ? 150 : 0;
+    }
+  }
+  g.putImageData(img, 0, 0);
+});
+const matTrace = new THREE.MeshBasicMaterial({
+  map: texTrace, transparent: true, alphaTest: 0.05,
+  polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false,
+});
+const geoTrace = new THREE.PlaneGeometry(0.15, 0.15);
+const traces = [];
+let traceSuivante = 0;
+
+const COULEUR_ECLATS = { beton: 0x9a9a94, rocher: 0x8a8c90, bois: 0x8a6232, metal: 0xffd27a, neige: 0xffffff, sapin: 0xf2f5f9, verre: 0xdff4ff };
+const geoEclat = new THREE.BoxGeometry(0.05, 0.05, 0.05);
+const eclats = [];
+const matrice3 = new THREE.Matrix3();
+
+function impact(touche) {
+  const o = touche.object;
+  const materiau = Array.isArray(o.material) ? o.material[touche.face.materialIndex] : o.material;
+  const matiere = MATIERES.get(materiau) || 'beton';
+  // Normale de la face touchée, dans le repère du monde
+  const n = touche.face.normal.clone().applyMatrix3(matrice3.getNormalMatrix(o.matrixWorld)).normalize();
+
+  if (o.userData.lumiere && o.material === mat.lampe) {          // néon détruit
+    o.material = mat.lampeCassee;
+    o.userData.lumiere.intensity = 0;
+  }
+
+  if (matiere !== 'neige' && matiere !== 'sapin') {
+    let trace = traces[traceSuivante];
+    if (!trace) { trace = new THREE.Mesh(geoTrace, matTrace); traces.push(trace); scene.add(trace); }
+    traceSuivante = (traceSuivante + 1) % NB_IMPACTS;
+    trace.position.copy(touche.point).addScaledVector(n, 0.01);
+    trace.lookAt(touche.point.clone().add(n));
+    trace.rotateZ(Math.random() * Math.PI);
+    trace.scale.setScalar(0.7 + Math.random() * 0.6);
+  }
+
+  const couleur = COULEUR_ECLATS[matiere];
+  for (let i = 0; i < (matiere === 'neige' ? 10 : 7); i++) {
+    let e = eclats.find((x) => x.vie <= 0);
+    if (!e) {
+      e = { mesh: new THREE.Mesh(geoEclat, new THREE.MeshBasicMaterial()), vitesse: new THREE.Vector3(), vie: 0 };
+      eclats.push(e);
+      scene.add(e.mesh);
+    }
+    e.mesh.material.color.setHex(couleur);
+    e.mesh.position.copy(touche.point).addScaledVector(n, 0.05);
+    e.vitesse.copy(n).multiplyScalar(1.5 + Math.random() * 2.5)
+      .add(new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.8, Math.random() - 0.5).multiplyScalar(2.5));
+    e.vie = 0.35 + Math.random() * 0.3;
+    e.mesh.scale.setScalar(matiere === 'metal' ? 0.5 : 0.6 + Math.random() * 0.8);
+    e.mesh.visible = true;
+  }
+  son.impact(matiere, touche.distance);
+}
+
+function animerEclats(dt) {
+  for (const e of eclats) {
+    if (e.vie <= 0) continue;
+    e.vie -= dt;
+    e.vitesse.y -= 9.8 * dt;
+    e.mesh.position.addScaledVector(e.vitesse, dt);
+    if (e.mesh.position.y < 0.02) { e.mesh.position.y = 0.02; e.vitesse.set(0, 0, 0); }
+    e.mesh.rotation.x += dt * 10;
+    e.mesh.visible = e.vie > 0;
+  }
+}
+
+// ----- Affichage des munitions -----
+const hudBalles = document.getElementById('balles');
+const hudChargeur = document.getElementById('chargeur');
+const hudReserve = document.getElementById('reserve');
+const hudInfo = document.getElementById('infoArme');
+for (let i = 0; i < CHARGEUR; i++) hudBalles.appendChild(document.createElement('i'));
+
+function majHud() {
+  hudChargeur.textContent = etatArme.chargeur;
+  hudReserve.textContent = etatArme.reserve;
+  [...hudBalles.children].forEach((b, i) => b.classList.toggle('vide', i >= etatArme.chargeur));
+  hudInfo.textContent = etatArme.recharge > 0 ? 'RECHARGEMENT…'
+    : etatArme.chargeur === 0 && etatArme.reserve === 0 ? 'PLUS DE MUNITIONS'
+    : etatArme.chargeur === 0 ? 'R POUR RECHARGER' : '';
+}
+majHud();
 
 // Lumière et brouillard s'adaptent : clair dehors, sombre dedans
 function mettreAJourAmbiance(dt) {
@@ -528,6 +749,7 @@ function mettreAJourAmbiance(dt) {
   scene.fog.color.lerpColors(COULEUR_CIEL, COULEUR_DEDANS, d);
   scene.fog.far = 65 - 15 * d;
   ciel.intensity = 1.1 - 0.75 * d;
+  son.ambiance(d);
 }
 
 // ------------------------------ Contrôles -----------------------------
@@ -537,11 +759,21 @@ const TOUCHES_BLOQUEES = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRig
 addEventListener('keydown', (e) => {
   touches.add(e.code);
   if (TOUCHES_BLOQUEES.has(e.code)) e.preventDefault();
+  if (e.repeat) return;
+  const lettre = e.key.toLowerCase();               // e.key : la lettre imprimée (marche en AZERTY et QWERTY)
+  if (lettre === 'r' && partie.active) recharger();
+  if (lettre === 'm') document.getElementById('sonCoupe').hidden = !son.basculerSon();
+});
+
+// Clic gauche = tirer (seulement quand la souris est capturée, donc pas au clic de départ)
+document.addEventListener('mousedown', (e) => {
+  if (e.button === 0 && partie.active) tirer();
 });
 addEventListener('keyup', (e) => touches.delete(e.code));
 addEventListener('blur', () => touches.clear());
 
 ecran.addEventListener('click', () => {
+  son.demarrerSon();                                // le son n'est permis qu'après un clic
   const demande = renderer.domElement.requestPointerLock();
   // Le navigateur refuse parfois juste après Échap : on réessaiera au prochain clic
   if (demande && demande.catch) demande.catch(() => {});
@@ -578,6 +810,8 @@ function boucle() {
   const dt = Math.min(horloge.getDelta(), 0.05);   // pas trop grand : pas de traversée de murs
   const temps = horloge.elapsedTime;
   mettreAJourJoueur(dt);
+  mettreAJourArme(dt);
+  animerEclats(dt);
   mettreAJourAmbiance(dt);
   animerNeige(dt, temps);
 
@@ -591,7 +825,7 @@ boucle();
 
 // Pour le débogage dans la console : __jeu.joueur, __jeu.placer(col, ligne, angleEnDegrés)…
 window.__jeu = {
-  joueur, partie, touches, niveau, scene,
+  joueur, partie, touches, niveau, scene, etatArme, tirer, recharger,
   placer(col, ligne, angle = 0, tangage = 0) {
     joueur.x = centre(col); joueur.z = centre(ligne);
     joueur.lacet = THREE.MathUtils.degToRad(angle);
