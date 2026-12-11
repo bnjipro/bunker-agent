@@ -14,6 +14,10 @@ années 90 : graphismes low-poly, textures en gros pixels, rendu en basse résol
 - `niveau.js` : **la carte** (grille de caractères `CARTE`, légende en commentaire en haut du fichier),
   `TAILLE_CASE` (4 m), `HAUTEUR_MUR`, et `lireCarte()` qui analyse la grille. Aucun lien avec Three.js.
 - `jeu.js` : tout le reste (rendu, construction du niveau, textures, collisions, contrôles, arme, tir, neige, boucle).
+- `gardes.js` : les gardes (modèle, ronde, vision, poursuite, tir, blessures, chute). Réglages en haut
+  (dégâts, précision, cadence, vitesse, distance et angle de vue…). Reçoit un « contexte » de `jeu.js`
+  (`deplacerEntite`, `ligneDeVue`, `blesserJoueur`, `gardeMort`…) et renvoie `{ gardes, meshes, boites,
+  mettreAJour, toucher, entendre, reinitialiser, restants }`.
 - `son.js` : tous les sons, **fabriqués par le code** avec Web Audio (bruit blanc filtré + oscillateurs),
   aucun fichier audio. Fonctions : `demarrerSon`, `basculerSon`, `ambiance`, `tir`, `clicVide`,
   `recharger`, `impact(matiere, distance)`, `pas(surface, course)`.
@@ -62,11 +66,32 @@ python3 -m http.server 8000
   ou claquent sur le béton.
 - Le navigateur n'autorise le son qu'après un clic : `son.demarrerSon()` est appelé au clic sur l'écran de départ.
 
+## Étape 3 : combat
+- 8 gardes, placés avec la lettre `G` dans `niveau.js`. Ronde automatique : la plus longue ligne droite libre
+  autour de leur case (`calculerRonde`, max `LONGUEUR_RONDE` cases de chaque côté, arrêt aux portes).
+- États d'un garde : `patrouille` → `combat` (te voit : se tourne, attend `TEMPS_REACTION`, tire) →
+  `recherche` (t'a perdu de vue ou t'a entendu : plus court chemin sur la grille, `chemin()`) → `fouille`
+  (regarde autour) → `retour` (rejoint sa ronde) ; et `mort`.
+- Vision : distance `VUE_MAX`, angle `CHAMP_VUE`, et `ligneDeVue()` (jeu.js) qui parcourt les cases traversées
+  et teste les obstacles (murs, montants de porte, caisses, sapins…) : on ne voit pas à travers les murs.
+  Un garde qui te repère alerte ceux à moins de `RAYON_ALERTE` ; ton tir s'entend à `ENTENDRE_TIR` m.
+- Tir des gardes : chance de toucher `PRECISION_GARDE`, qui baisse avec la distance et si tu cours ;
+  traceur jaune + éclair + son ; `DEGATS_GARDE` par balle.
+- Les gardes ont `VIE_GARDE` = 2 ; corps = 1, tête = 2 (zone dans `userData.zone` de chaque mesh,
+  le garde dans `userData.garde`). Touchés : recul + passage en combat. Morts : chute en arrière
+  (ou en avant si touchés de dos), animée dans `animerMort`.
+- Joueur : `VIE_JOUEUR` = 100, barre en bas à gauche, écran rouge (`#degats`), caméra qui tombe à la mort.
+  Compteur « Gardes restants » en haut. Écran de fin `#ecranFin` (échouée / accomplie) + « Rejouer »
+  → `reinitialiser()` remet tout en place sans recharger la page.
+- En pause (souris libérée), les gardes sont figés.
+
 ## Conventions
 - Code et commentaires en français.
 - Réglages (vitesses, sensibilité, `ECHELLE_RENDU`, neige, couleurs) en haut de `jeu.js`.
 - `window.__jeu` pour le débogage : `__jeu.placer(col, ligne, angleDegrés)`, `__jeu.joueur`,
-  `__jeu.partie.active`, `__jeu.touches` (un `Set` de codes de touches, utile pour simuler des appuis).
+  `__jeu.partie.active`, `__jeu.touches` (un `Set` de codes de touches, utile pour simuler des appuis),
+  `__jeu.gardes`, `__jeu.blesserJoueur(n)`, `__jeu.reinitialiser()`, `__jeu.ligneDeVue(x1, z1, x2, z2)`.
 
 ## Pistes pour la suite
-Ennemis (gardes), munitions à ramasser, portes qui s'ouvrent, objectifs de mission, barils qui explosent.
+Munitions et trousses de soin à ramasser, portes qui s'ouvrent, objectifs de mission, barils qui explosent,
+niveaux de difficulté, gardes qui se mettent à couvert.

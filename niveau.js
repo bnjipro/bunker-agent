@@ -15,6 +15,8 @@
 //    C  caisse        B  baril        T  sapin
 //    L  lampe au plafond (éclaire la salle)
 //    P  départ du joueur (une seule case P)
+//    G  garde (il fait sa ronde en ligne droite, dans la direction la plus
+//       longue libre autour de lui, jusqu'à 4 cases de chaque côté)
 //
 //  Pas besoin d'indiquer ce qui est « dedans » : le jeu le détecte seul.
 //  Tout ce que l'on peut atteindre depuis P sans franchir de mur ni de
@@ -31,18 +33,18 @@ export const CARTE = [
   'MMMMMMMMMMMMMMMMMMMMMMMMM',
   'MM ################### TM',
   'MM #C..CC#C.........B#  M',
-  'MMT#..L..#...L.....L.#T M',
-  'MM #.....#..CC.....BB#  M',
+  'MMT#..L..#...L..G..L.#T M',
+  'MM #.G...#..CC.....BB#  M',
   'MM #C...C#..........C# TM',
   'MM ###D#####D#####D###  M',
-  'MMT#..L.....L.....L..#  M',
+  'MMT#..L..G..L.....L..#  M',
   'MM ####D####D####D####T M',
   'MM #CC....C#.#.......#  M',
   'MM #C..L.CC#L#...L...# TM',
-  'MMT#C.C..CC#.#C.....C#  M',
+  'MMT#C.C.GCC#G#C..G..C#  M',
   'MM #CC..CCC#.#CC...BB#  M',
   'MM #########D#########T M',
-  'M     T            T    M',
+  'M     T G       G  T    M',
   'M  T       C  C      T  M',
   'M     B   CC           TM',
   'M T                T    M',
@@ -69,10 +71,12 @@ export function lireCarte(carte = CARTE) {
   });
   const cases = carte.map((ligne) => ligne.padEnd(largeur, 'M').split(''));
 
-  // Case de départ
+  // Case de départ et gardes (leur case redevient du sol)
   let depart = null;
+  const gardes = [];
   cases.forEach((ligne, l) => ligne.forEach((ch, c) => {
     if (ch === 'P') { depart = { col: c, ligne: l }; ligne[c] = ' '; }
+    if (ch === 'G') { gardes.push({ col: c, ligne: l }); ligne[c] = '.'; }
   }));
   if (!depart) throw new Error('niveau.js : il manque la case P (départ du joueur).');
 
@@ -94,6 +98,7 @@ export function lireCarte(carte = CARTE) {
     hauteur,
     cases,
     depart,
+    gardes,
     lettre,
     // Murs, portes et salles du bunker (tout ce qui a un toit)
     dansBunker: (c, l) => dansGrille(c, l) && !exterieur[l][c] && cases[l][c] !== 'M',

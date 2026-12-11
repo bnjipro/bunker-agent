@@ -144,8 +144,12 @@ h1 {
 /* ----- Munitions ----- */
 #hud {
   position: fixed;
-  left: 24px;
+  left: 50%;
   bottom: 18px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   pointer-events: none;
   text-shadow: 2px 2px 0 #000;
 }
@@ -181,3 +185,76 @@ h1 {
   pointer-events: none;
 }
 #sonCoupe[hidden] { display: none; }
+
+/* ----- Vie ----- */
+#vie {
+  position: fixed;
+  left: 24px;
+  bottom: 22px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+  font-size: 28px;
+  color: #f1e6c0;
+  text-shadow: 2px 2px 0 #000;
+}
+#vie .cadre {
+  width: 220px;
+  height: 18px;
+  padding: 2px;
+  border: 2px solid #f1e6c0;
+  background: rgba(0, 0, 0, 0.5);
+  box-shadow: 2px 2px 0 #000;
+}
+#barreVie {
+  height: 100%;
+  width: 100%;
+  background: repeating-linear-gradient(90deg, #4fc46a 0 10px, #3da557 10px 12px);
+  transition: width 0.2s;
+}
+#barreVie.faible {
+  background: repeating-linear-gradient(90deg, #e0483a 0 10px, #b8352a 10px 12px);
+  animation: clignote 0.8s steps(2, start) infinite;
+}
+
+/* ----- Gardes restants ----- */
+#compteur {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 16px;
+  border: 1px solid rgba(241, 230, 192, 0.5);
+  background: rgba(10, 14, 20, 0.55);
+  font-size: 28px;
+  letter-spacing: 1px;
+  color: #e8e4d8;
+  pointer-events: none;
+  text-shadow: 2px 2px 0 #000;
+}
+#compteur b { color: #ff6b5e; font-weight: normal; }
+
+/* ----- Écran rouge (dégâts) ----- */
+#degats {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse at center, rgba(200, 0, 0, 0.15) 30%, rgba(170, 0, 0, 0.85));
+}
+
+/* ----- Écran de fin ----- */
+.tampon.vert { color: #4fc46a; border-color: #4fc46a; }
+#rejouer {
+  font-family: inherit;
+  font-size: 34px;
+  margin-top: 6px;
+  padding: 4px 28px;
+  color: #10141a;
+  background: #f1e6c0;
+  border: none;
+  box-shadow: 4px 4px 0 #6b5a2a;
+  cursor: pointer;
+}
+#rejouer:hover { background: #fff; }

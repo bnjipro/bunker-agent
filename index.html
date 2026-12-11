@@ -24,7 +24,19 @@
   <!-- Viseur au centre de l'écran -->
   <div id="viseur"></div>
 
-  <!-- Munitions (en bas à gauche) -->
+  <!-- Écran rouge quand on est touché -->
+  <div id="degats"></div>
+
+  <!-- Gardes restants (en haut) -->
+  <div id="compteur">Gardes restants : <b id="gardesRestants">8</b></div>
+
+  <!-- Vie (en bas à gauche) -->
+  <div id="vie">
+    <span>VIE</span>
+    <div class="cadre"><div id="barreVie"></div></div>
+  </div>
+
+  <!-- Munitions (en bas au centre) -->
   <div id="hud">
     <div id="infoArme"></div>
     <div id="balles"></div>
@@ -48,6 +60,16 @@
         <li><b>M</b> couper le son</li>
         <li><b>Échap</b> pause</li>
       </ul>
+    </div>
+  </div>
+
+  <!-- Fin de mission (échec ou réussite) -->
+  <div id="ecranFin" class="ecran cache">
+    <div class="dossier">
+      <p class="tampon" id="tamponFin">ÉCHEC</p>
+      <h1 id="titreFin">MISSION ÉCHOUÉE</h1>
+      <p class="mission" id="detailFin"></p>
+      <button id="rejouer">▶ Rejouer</button>
     </div>
   </div>
 

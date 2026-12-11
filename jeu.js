@@ -1,10 +1,12 @@
 // =====================================================================
 //  Bunker Agent — jeu de tir à la première personne, style années 90
-//  jeu.js : scène, construction du niveau, contrôles, collisions, arme, tir
+//  jeu.js : scène, construction du niveau, contrôles, collisions, arme, tir,
+//           vie du joueur, écrans de fin (les gardes sont dans gardes.js)
 // =====================================================================
 import * as THREE from 'three';
 import { CARTE, TAILLE_CASE as C, HAUTEUR_MUR as H, lireCarte } from './niveau.js';
 import * as son from './son.js';
+import { creerGardes } from './gardes.js';
 
 // ------------------------------- Réglages -----------------------------
 const VITESSE_MARCHE = 4.2;      // m/s
@@ -30,6 +32,10 @@ const CADENCE = 0.18;            // secondes minimum entre deux tirs
 const DUREE_RECHARGE = 1.3;      // secondes
 const PORTEE_TIR = 120;          // mètres
 const NB_IMPACTS = 80;           // traces de balles gardées sur les murs (les plus anciennes disparaissent)
+const ENTENDRE_TIR = 8;          // les gardes à moins de 8 m entendent ton tir (même silencieux)
+// Joueur
+const VIE_JOUEUR = 100;
+// (dégâts, précision, vitesse et vision des gardes : en haut de gardes.js)
 
 // ------------------------------- Niveau -------------------------------
 const niveau = lireCarte(CARTE);
@@ -343,6 +349,7 @@ function creerRocher(x, z) {
 }
 
 const lampes = [];
+const tubesLampes = [];
 function creerLampe(x, z) {
   piece(1.6, 0.08, 0.5, mat.supportLampe, x, H - 0.04, z).castShadow = false;
   const tube = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.06, 0.28), mat.lampe);
@@ -352,6 +359,7 @@ function creerLampe(x, z) {
   lumiere.position.set(x, H - 0.5, z);
   scene.add(lumiere);
   tube.userData.lumiere = lumiere;                  // un tir sur le néon l'éteint
+  tubesLampes.push(tube);
   lampes.push(lumiere);
 }
 
@@ -503,10 +511,17 @@ const joueur = {
   tangage: 0,        // regard haut/bas
   vx: 0, vz: 0,
   pas: 0,            // phase du balancement de la marche
+  vie: VIE_JOUEUR,
 };
 for (let i = 0; i < NB_FLOCONS; i++) relancerFlocon(i, false);
 
-const partie = { active: false, dedans: 0 };
+const partie = {
+  active: false,     // souris capturée (sinon : écran de départ ou pause)
+  fini: false,       // mission échouée ou accomplie
+  dedans: 0,
+  degats: 0,         // intensité de l'écran rouge
+  chute: 0,          // animation de la caméra quand on meurt
+};
 const etatArme = {
   chargeur: CHARGEUR,
   reserve: RESERVE_DEPART,
@@ -517,36 +532,81 @@ const etatArme = {
 };
 const touches = new Set();
 
+// ---------------------------------- Gardes ----------------------------
+const gardes = creerGardes({
+  scene, niveau, C, centre, caseDe, texFlash, joueur, son,
+  hauteurYeux: HAUTEUR_YEUX,
+  deplacerEntite, ligneDeVue,
+  blesserJoueur, gardeMort,
+});
+const toutesCibles = cibles.concat(gardes.meshes);   // ce que les balles du joueur peuvent toucher
+
 function enfoncee(...codes) { return codes.some((c) => touches.has(c)); }
 
-// Déplacement avec collisions : un axe après l'autre, pour glisser le long des murs
+// Déplacement avec collisions : un axe après l'autre, pour glisser le long des murs.
+// Sert au joueur et aux gardes. « extra » = obstacles mobiles en plus (gardes, joueur).
 // (les vitesses presque nulles sont ignorées : sinon un minuscule glissement
-//  contre un mur pouvait faire « sauter » le joueur de l'autre côté)
+//  contre un mur pouvait faire « sauter » de l'autre côté)
 const MARGE = 1e-4;
-function deplacer(dx, dz) {
+function deplacerEntite(e, dx, dz, rayon, extra = []) {
+  // L'entité (un carré de côté 2 × rayon vu du dessus) touche-t-elle l'obstacle ?
+  // La MARGE évite qu'un arrondi (16.4 - 0.4 = 15.999999…) compte comme un contact.
+  const chevauche = (b) => e.x + rayon > b.minX + MARGE && e.x - rayon < b.maxX - MARGE
+    && e.z + rayon > b.minZ + MARGE && e.z - rayon < b.maxZ - MARGE;
   if (Math.abs(dx) > 1e-6) {
-    joueur.x += dx;
-    for (const b of obstaclesAutour(joueur.x, joueur.z)) {
-      if (chevauche(b)) joueur.x = dx > 0 ? b.minX - RAYON_JOUEUR : b.maxX + RAYON_JOUEUR;
+    e.x += dx;
+    for (const b of obstaclesAutour(e.x, e.z).concat(extra)) {
+      if (chevauche(b)) e.x = dx > 0 ? b.minX - rayon : b.maxX + rayon;
     }
   }
   if (Math.abs(dz) > 1e-6) {
-    joueur.z += dz;
-    for (const b of obstaclesAutour(joueur.x, joueur.z)) {
-      if (chevauche(b)) joueur.z = dz > 0 ? b.minZ - RAYON_JOUEUR : b.maxZ + RAYON_JOUEUR;
+    e.z += dz;
+    for (const b of obstaclesAutour(e.x, e.z).concat(extra)) {
+      if (chevauche(b)) e.z = dz > 0 ? b.minZ - rayon : b.maxZ + rayon;
     }
   }
 }
-// Le joueur (un carré de côté 2 × RAYON_JOUEUR vu du dessus) touche-t-il l'obstacle ?
-// La MARGE évite qu'un arrondi (16.4 - 0.4 = 15.999999…) compte comme un contact.
-function chevauche(b) {
-  return joueur.x + RAYON_JOUEUR > b.minX + MARGE && joueur.x - RAYON_JOUEUR < b.maxX - MARGE
-    && joueur.z + RAYON_JOUEUR > b.minZ + MARGE && joueur.z - RAYON_JOUEUR < b.maxZ - MARGE;
+function deplacer(dx, dz) {
+  deplacerEntite(joueur, dx, dz, RAYON_JOUEUR, gardes.boites());
+}
+
+// Ligne de vue entre deux points (vue du dessus) : on parcourt les cases traversées
+// par le segment et on teste les obstacles de ces cases (murs, portes, caisses, sapins…)
+function ligneDeVue(x1, z1, x2, z2) {
+  const dx = x2 - x1, dz = z2 - z1;
+  let c = caseDe(x1), l = caseDe(z1);
+  const cFin = caseDe(x2), lFin = caseDe(z2);
+  const pasC = Math.sign(dx), pasL = Math.sign(dz);
+  const tDeltaX = dx ? Math.abs(C / dx) : Infinity, tDeltaZ = dz ? Math.abs(C / dz) : Infinity;
+  let tMaxX = dx ? (pasC > 0 ? (c + 1) * C - x1 : x1 - c * C) / Math.abs(dx) : Infinity;
+  let tMaxZ = dz ? (pasL > 0 ? (l + 1) * C - z1 : z1 - l * C) / Math.abs(dz) : Infinity;
+  for (let k = 0; k < 100; k++) {
+    if (c < 0 || l < 0 || c >= niveau.largeur || l >= niveau.hauteur) return false;
+    for (const b of obstaclesParCase[l * niveau.largeur + c]) {
+      if (segmentCoupe(b, x1, z1, dx, dz)) return false;
+    }
+    if (c === cFin && l === lFin) return true;
+    if (tMaxX < tMaxZ) { tMaxX += tDeltaX; c += pasC; } else { tMaxZ += tDeltaZ; l += pasL; }
+  }
+  return true;
+}
+// Le segment (x, z) → (x + dx, z + dz) traverse-t-il le rectangle b ?
+function segmentCoupe(b, x, z, dx, dz) {
+  let tMin = 0, tMax = 1;
+  for (const [p, d, min, max] of [[x, dx, b.minX, b.maxX], [z, dz, b.minZ, b.maxZ]]) {
+    if (Math.abs(d) < 1e-9) { if (p < min || p > max) return false; continue; }
+    let t1 = (min - p) / d, t2 = (max - p) / d;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    tMin = Math.max(tMin, t1);
+    tMax = Math.min(tMax, t2);
+    if (tMin > tMax) return false;
+  }
+  return true;
 }
 
 function mettreAJourJoueur(dt) {
   let avant = 0, cote = 0;
-  if (partie.active) {
+  if (partie.active && !partie.fini) {
     // e.code = position physique : KeyW est la touche Z sur un clavier AZERTY, KeyA la touche Q
     avant = enfoncee('KeyW', 'ArrowUp') - enfoncee('KeyS', 'ArrowDown');
     cote = enfoncee('KeyD', 'ArrowRight') - enfoncee('KeyA', 'ArrowLeft');
@@ -574,6 +634,13 @@ function mettreAJourJoueur(dt) {
 
   camera.position.set(joueur.x, HAUTEUR_YEUX + Math.abs(Math.sin(joueur.pas)) * 0.05 * amplitude, joueur.z);
   camera.rotation.set(joueur.tangage, joueur.lacet, 0);
+  if (joueur.vie <= 0) {             // mort : la caméra tombe sur le côté
+    partie.chute = Math.min(1, partie.chute + dt * 1.6);
+    const e = 1 - (1 - partie.chute) ** 2;
+    camera.position.y = THREE.MathUtils.lerp(HAUTEUR_YEUX, 0.35, e);
+    camera.rotation.z = 0.6 * e;
+  }
+  arme.visible = joueur.vie > 0;
 
   // L'arme se balance au rythme des pas, recule au tir, plonge pendant le rechargement
   const r = etatArme.recul;
@@ -594,7 +661,7 @@ const lumiereTir = new THREE.PointLight(0xffc878, 0, 9, 2);   // éclaire les al
 scene.add(lumiereTir);
 
 function tirer() {
-  if (!partie.active || etatArme.recharge > 0) return;
+  if (!partie.active || partie.fini || etatArme.recharge > 0) return;
   const maintenant = horloge.elapsedTime;
   if (maintenant - etatArme.dernierTir < CADENCE) return;
   etatArme.dernierTir = maintenant;
@@ -609,10 +676,11 @@ function tirer() {
   flash.rotation.z = Math.random() * Math.PI;
   joueur.tangage = Math.min(1.45, joueur.tangage + 0.012);   // léger relèvement du canon
   son.tir();
+  gardes.entendre(joueur.x, joueur.z, ENTENDRE_TIR);
 
   camera.updateMatrixWorld();
   raycaster.setFromCamera(CENTRE_ECRAN, camera);
-  const touche = raycaster.intersectObjects(cibles, false)[0];
+  const touche = raycaster.intersectObjects(toutesCibles, false)[0];
   if (touche) impact(touche);
   majHud();
 }
@@ -666,7 +734,7 @@ const geoTrace = new THREE.PlaneGeometry(0.15, 0.15);
 const traces = [];
 let traceSuivante = 0;
 
-const COULEUR_ECLATS = { beton: 0x9a9a94, rocher: 0x8a8c90, bois: 0x8a6232, metal: 0xffd27a, neige: 0xffffff, sapin: 0xf2f5f9, verre: 0xdff4ff };
+const COULEUR_ECLATS = { chair: 0x9a1a1a, beton: 0x9a9a94, rocher: 0x8a8c90, bois: 0x8a6232, metal: 0xffd27a, neige: 0xffffff, sapin: 0xf2f5f9, verre: 0xdff4ff };
 const geoEclat = new THREE.BoxGeometry(0.05, 0.05, 0.05);
 const eclats = [];
 const matrice3 = new THREE.Matrix3();
@@ -674,7 +742,9 @@ const matrice3 = new THREE.Matrix3();
 function impact(touche) {
   const o = touche.object;
   const materiau = Array.isArray(o.material) ? o.material[touche.face.materialIndex] : o.material;
-  const matiere = MATIERES.get(materiau) || 'beton';
+  const garde = o.userData.garde;
+  const matiere = garde ? 'chair' : MATIERES.get(materiau) || 'beton';
+  if (garde) gardes.toucher(garde, o.userData.zone, raycaster.ray.direction);
   // Normale de la face touchée, dans le repère du monde
   const n = touche.face.normal.clone().applyMatrix3(matrice3.getNormalMatrix(o.matrixWorld)).normalize();
 
@@ -683,10 +753,11 @@ function impact(touche) {
     o.userData.lumiere.intensity = 0;
   }
 
-  if (matiere !== 'neige' && matiere !== 'sapin') {
+  if (matiere !== 'neige' && matiere !== 'sapin' && matiere !== 'chair') {
     let trace = traces[traceSuivante];
     if (!trace) { trace = new THREE.Mesh(geoTrace, matTrace); traces.push(trace); scene.add(trace); }
     traceSuivante = (traceSuivante + 1) % NB_IMPACTS;
+    trace.visible = true;
     trace.position.copy(touche.point).addScaledVector(n, 0.01);
     trace.lookAt(touche.point.clone().add(n));
     trace.rotateZ(Math.random() * Math.PI);
@@ -741,6 +812,76 @@ function majHud() {
 }
 majHud();
 
+// ---------------------- Vie du joueur et fin de mission ---------------
+const hudVie = document.getElementById('barreVie');
+const hudGardes = document.getElementById('gardesRestants');
+const ecranRouge = document.getElementById('degats');
+const ecranFin = document.getElementById('ecranFin');
+
+function majVie() {
+  const pourcent = Math.max(0, joueur.vie) / VIE_JOUEUR * 100;
+  hudVie.style.width = pourcent + '%';
+  hudVie.classList.toggle('faible', pourcent <= 30);
+  hudGardes.textContent = gardes.restants();
+}
+majVie();
+
+function blesserJoueur(degats) {
+  if (partie.fini || joueur.vie <= 0) return;
+  joueur.vie -= degats;
+  partie.degats = Math.min(1, partie.degats + 0.55);
+  joueur.tangage += (Math.random() - 0.3) * 0.04;      // petite secousse
+  joueur.lacet += (Math.random() - 0.5) * 0.04;
+  son.joueurTouche();
+  majVie();
+  if (joueur.vie <= 0) finirMission(false);
+}
+
+function gardeMort() {
+  majVie();
+  if (gardes.restants() === 0) finirMission(true);
+}
+
+function finirMission(victoire) {
+  if (partie.fini) return;
+  partie.fini = true;
+  touches.clear();
+  if (victoire) son.missionAccomplie(); else son.missionEchouee();
+  const neutralises = gardes.gardes.length - gardes.restants();
+  setTimeout(() => {
+    document.getElementById('tamponFin').textContent = victoire ? 'RÉUSSITE' : 'ÉCHEC';
+    document.getElementById('tamponFin').classList.toggle('vert', victoire);
+    document.getElementById('titreFin').textContent = victoire ? 'MISSION ACCOMPLIE' : 'MISSION ÉCHOUÉE';
+    document.getElementById('detailFin').textContent = `Gardes neutralisés : ${neutralises} / ${gardes.gardes.length}`;
+    ecranFin.classList.remove('cache');
+    document.exitPointerLock();
+  }, victoire ? 600 : 1300);                         // le temps de voir la chute
+}
+
+// Remet tout le niveau dans son état de départ
+function reinitialiser() {
+  Object.assign(joueur, {
+    x: centre(niveau.depart.col), z: centre(niveau.depart.ligne),
+    lacet: 0, tangage: 0, vx: 0, vz: 0, pas: 0, vie: VIE_JOUEUR,
+  });
+  Object.assign(etatArme, { chargeur: CHARGEUR, reserve: RESERVE_DEPART, dernierTir: -1, recul: 0, recharge: 0, flash: 0 });
+  Object.assign(partie, { fini: false, degats: 0, chute: 0 });
+  for (const t of traces) t.visible = false;
+  for (const e of eclats) { e.vie = 0; e.mesh.visible = false; }
+  for (const t of tubesLampes) { t.material = mat.lampe; t.userData.lumiere.intensity = 16; }
+  gardes.reinitialiser();
+  ecranFin.classList.add('cache');
+  majHud();
+  majVie();
+}
+
+document.getElementById('rejouer').addEventListener('click', () => {
+  reinitialiser();
+  son.demarrerSon();
+  const demande = renderer.domElement.requestPointerLock();
+  if (demande && demande.catch) demande.catch(() => {});
+});
+
 // Lumière et brouillard s'adaptent : clair dehors, sombre dedans
 function mettreAJourAmbiance(dt) {
   const dedans = niveau.dansBunker(caseDe(joueur.x), caseDe(joueur.z)) ? 1 : 0;
@@ -761,7 +902,7 @@ addEventListener('keydown', (e) => {
   if (TOUCHES_BLOQUEES.has(e.code)) e.preventDefault();
   if (e.repeat) return;
   const lettre = e.key.toLowerCase();               // e.key : la lettre imprimée (marche en AZERTY et QWERTY)
-  if (lettre === 'r' && partie.active) recharger();
+  if (lettre === 'r' && partie.active && !partie.fini) recharger();
   if (lettre === 'm') document.getElementById('sonCoupe').hidden = !son.basculerSon();
 });
 
@@ -781,8 +922,8 @@ ecran.addEventListener('click', () => {
 
 document.addEventListener('pointerlockchange', () => {
   partie.active = document.pointerLockElement === renderer.domElement;
-  ecran.classList.toggle('cache', partie.active);
-  if (!partie.active) {
+  ecran.classList.toggle('cache', partie.active || partie.fini);
+  if (!partie.active && !partie.fini) {
     touches.clear();
     document.getElementById('titreEcran').textContent = 'Mission en pause';
     document.getElementById('texteAction').textContent = '▶ Clique pour reprendre';
@@ -809,8 +950,11 @@ const horloge = new THREE.Clock();
 function boucle() {
   const dt = Math.min(horloge.getDelta(), 0.05);   // pas trop grand : pas de traversée de murs
   const temps = horloge.elapsedTime;
+  if (partie.active && !partie.fini) gardes.mettreAJour(dt);   // le monde est figé en pause
   mettreAJourJoueur(dt);
   mettreAJourArme(dt);
+  partie.degats *= Math.exp(-3 * dt);
+  ecranRouge.style.opacity = partie.degats.toFixed(3);
   animerEclats(dt);
   mettreAJourAmbiance(dt);
   animerNeige(dt, temps);
@@ -826,6 +970,7 @@ boucle();
 // Pour le débogage dans la console : __jeu.joueur, __jeu.placer(col, ligne, angleEnDegrés)…
 window.__jeu = {
   joueur, partie, touches, niveau, scene, etatArme, tirer, recharger,
+  gardes, blesserJoueur, reinitialiser, ligneDeVue,
   placer(col, ligne, angle = 0, tangage = 0) {
     joueur.x = centre(col); joueur.z = centre(ligne);
     joueur.lacet = THREE.MathUtils.degToRad(angle);

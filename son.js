@@ -178,6 +178,10 @@ export function impact(matiere, distance) {
       bruit(t, { freq: 550, q: 2, pic: 0.7 * v, duree: 0.07 });
       ton(t, { forme: 'triangle', freq: 240, freqFin: 160, pic: 0.25 * v, duree: 0.06 });
       break;
+    case 'chair':
+      bruit(t, { type: 'lowpass', freq: 700, pic: 0.8 * v, duree: 0.08 });
+      ton(t, { freq: 120, freqFin: 70, pic: 0.4 * v, duree: 0.08 });
+      break;
     case 'neige':
     case 'sapin':
       bruit(t, { type: 'lowpass', freq: 1100, pic: 0.4 * v, attaque: 0.005, duree: 0.12 });
@@ -211,4 +215,94 @@ export function pas(surface, course) {
     ton(t, { freq: 95, freqFin: 60, pic: 0.12 * f, duree: 0.06 });
     bruit(t, { freq: hasard(1000, 1400), q: 1.5, pic: 0.09 * f, duree: 0.05 });
   }
+}
+
+// -------------------------------- Gardes ------------------------------
+// Voix très simple : une onde « en dents de scie » passée dans deux filtres (formants)
+function voix(t, { freq, freqFin, f1, f2, pic, duree }) {
+  const osc = ctx.createOscillator();
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(freq, t);
+  osc.frequency.exponentialRampToValueAtTime(freqFin, t + duree);
+  const sortie = enveloppe(t, pic, 0.02, duree);
+  for (const [f, q] of [[f1, 6], [f2, 8]]) {
+    const filtre = ctx.createBiquadFilter();
+    filtre.type = 'bandpass';
+    filtre.frequency.value = f;
+    filtre.Q.value = q;
+    osc.connect(filtre).connect(sortie);
+  }
+  osc.start(t);
+  osc.stop(t + duree + 0.1);
+}
+
+const volumeDistance = (d) => 1 / (1 + d * 0.08);
+
+// Fusil sans silencieux : claquement fort + écho dans le décor
+export function tirGarde(distance) {
+  if (!pret()) return;
+  const t = ctx.currentTime;
+  const v = volumeDistance(distance);
+  bruit(t, { type: 'lowpass', freq: 3500, pic: 1.2 * v, duree: 0.12 });
+  ton(t, { freq: 140, freqFin: 40, pic: 0.9 * v, duree: 0.18 });
+  bruit(t + 0.02, { type: 'lowpass', freq: 900, pic: 0.35 * v, attaque: 0.02, duree: 0.6 });
+}
+
+// Balle qui passe tout près
+export function sifflement() {
+  if (!pret()) return;
+  const t = ctx.currentTime + 0.03;
+  const src = ctx.createBufferSource();
+  src.buffer = bruitBlanc;
+  const filtre = ctx.createBiquadFilter();
+  filtre.type = 'bandpass';
+  filtre.Q.value = 6;
+  filtre.frequency.setValueAtTime(hasard(3500, 4500), t);
+  filtre.frequency.exponentialRampToValueAtTime(1200, t + 0.18);
+  src.connect(filtre).connect(enveloppe(t, 0.5, 0.03, 0.15));
+  src.start(t, Math.random());
+  src.stop(t + 0.25);
+}
+
+export function joueurTouche() {
+  if (!pret()) return;
+  const t = ctx.currentTime;
+  ton(t, { freq: 90, freqFin: 40, pic: 0.9, duree: 0.2 });
+  bruit(t, { type: 'lowpass', freq: 600, pic: 0.6, duree: 0.12 });
+  voix(t + 0.03, { freq: 150, freqFin: 110, f1: 600, f2: 1000, pic: 0.5, duree: 0.18 });
+}
+
+// « Hé ! » quand un garde te repère
+export function alerteGarde(distance) {
+  if (!pret()) return;
+  const t = ctx.currentTime;
+  const v = volumeDistance(distance);
+  voix(t, { freq: 190, freqFin: 260, f1: 550, f2: 1900, pic: 0.7 * v, duree: 0.12 });
+  voix(t + 0.12, { freq: 260, freqFin: 170, f1: 700, f2: 1500, pic: 0.7 * v, duree: 0.2 });
+}
+
+export function blessureGarde() {
+  if (!pret()) return;
+  voix(ctx.currentTime, { freq: 170, freqFin: 120, f1: 650, f2: 1100, pic: 0.6, duree: 0.2 });
+}
+
+export function mortGarde() {
+  if (!pret()) return;
+  const t = ctx.currentTime;
+  voix(t, { freq: 200, freqFin: 70, f1: 750, f2: 1150, pic: 0.7, duree: 0.6 });
+  // le corps qui tombe dans la neige / sur le béton
+  bruit(t + 0.6, { type: 'lowpass', freq: 400, pic: 0.7, duree: 0.2 });
+  ton(t + 0.6, { freq: 70, freqFin: 40, pic: 0.5, duree: 0.15 });
+}
+
+// Petite musique de fin
+function melodie(notes, forme, duree) {
+  const t = ctx.currentTime + 0.1;
+  notes.forEach((f, i) => ton(t + i * duree, { forme, freq: f, pic: 0.18, attaque: 0.01, duree: duree * (i === notes.length - 1 ? 4 : 0.9) }));
+}
+export function missionEchouee() {
+  if (pret()) melodie([392, 370, 349, 262], 'square', 0.28);
+}
+export function missionAccomplie() {
+  if (pret()) melodie([392, 523, 659, 784, 659, 784], 'square', 0.14);
 }
