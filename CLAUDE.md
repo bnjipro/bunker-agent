@@ -18,6 +18,9 @@ années 90 : graphismes low-poly, textures en gros pixels, rendu en basse résol
   (dégâts, précision, cadence, vitesse, distance et angle de vue…). Reçoit un « contexte » de `jeu.js`
   (`deplacerEntite`, `ligneDeVue`, `blesserJoueur`, `gardeMort`…) et renvoie `{ gardes, meshes, boites,
   mettreAJour, toucher, entendre, reinitialiser, restants }`.
+- `mission.js` : la mission « Bunker Blanc » : tables + dossiers (`F`), sortie (`S`), objectifs en haut à gauche,
+  messages, invite « E Ramasser », note de fin (`noter`) et meilleur temps (`localStorage`, clé
+  `bunkerAgent.meilleurTemps`). Réglages en haut (distance de ramassage, rayon de sortie, seuils des notes).
 - `son.js` : tous les sons, **fabriqués par le code** avec Web Audio (bruit blanc filtré + oscillateurs),
   aucun fichier audio. Fonctions : `demarrerSon`, `basculerSon`, `ambiance`, `tir`, `clicVide`,
   `recharger`, `impact(matiere, distance)`, `pas(surface, course)`.
@@ -81,17 +84,28 @@ python3 -m http.server 8000
   le garde dans `userData.garde`). Touchés : recul + passage en combat. Morts : chute en arrière
   (ou en avant si touchés de dos), animée dans `animerMort`.
 - Joueur : `VIE_JOUEUR` = 100, barre en bas à gauche, écran rouge (`#degats`), caméra qui tombe à la mort.
-  Compteur « Gardes restants » en haut. Écran de fin `#ecranFin` (échouée / accomplie) + « Rejouer »
+  Compteur « Gardes restants » en haut. Écran de fin `#ecranFin` (échouée / réussie) + « Rejouer »
   → `reinitialiser()` remet tout en place sans recharger la page.
 - En pause (souris libérée), les gardes sont figés.
+
+## Étape 4 : mission
+- Briefing au chargement (`#briefing` dans `#ecran`) : seul le bouton « Commencer » lance la partie
+  (`partie.demarree`), ensuite le même écran sert de pause (`#pause`).
+- 3 dossiers `F` sur des tables (obstacle `basse` : bloque le passage, pas la vue des gardes ; `F` est aussi
+  bloquant pour les chemins des gardes). `E` (via `e.key`) ramasse le dossier regardé à moins de
+  `DISTANCE_RAMASSAGE` m.
+- Victoire = tous les gardes morts + 3 dossiers, puis atteindre la case `S` (devant la porte d'entrée) : colonne de
+  lumière verte, `PointLight` (déjà dans la scène, intensité 0 avant), panneau SORTIE allumé au-dessus de la porte voisine.
+- Stats : `partie.temps` (pauses non comptées), `partie.tirs`, `partie.reussis` (balles qui touchent un garde vivant)
+  → écran « Mission réussie » : temps, meilleur temps, précision, note (Agent / Agent secret / Agent 00).
 
 ## Conventions
 - Code et commentaires en français.
 - Réglages (vitesses, sensibilité, `ECHELLE_RENDU`, neige, couleurs) en haut de `jeu.js`.
 - `window.__jeu` pour le débogage : `__jeu.placer(col, ligne, angleDegrés)`, `__jeu.joueur`,
   `__jeu.partie.active`, `__jeu.touches` (un `Set` de codes de touches, utile pour simuler des appuis),
-  `__jeu.gardes`, `__jeu.blesserJoueur(n)`, `__jeu.reinitialiser()`, `__jeu.ligneDeVue(x1, z1, x2, z2)`.
+  `__jeu.gardes`, `__jeu.mission`, `__jeu.finirMission(victoire)`, `__jeu.blesserJoueur(n)`, `__jeu.reinitialiser()`, `__jeu.ligneDeVue(x1, z1, x2, z2)`.
 
 ## Pistes pour la suite
-Munitions et trousses de soin à ramasser, portes qui s'ouvrent, objectifs de mission, barils qui explosent,
+Munitions et trousses de soin à ramasser, portes qui s'ouvrent, barils qui explosent, plusieurs missions,
 niveaux de difficulté, gardes qui se mettent à couvert.

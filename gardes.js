@@ -30,8 +30,8 @@ const DUREE_FOUILLE = 4;         // secondes passées à chercher là où il t'a
 const HAUTEUR_YEUX_GARDE = 1.7;
 
 // Cases où un garde ne peut pas marcher (pour la ronde, on s'arrête aussi aux portes)
-const BLOQUE_CHEMIN = new Set(['#', 'M', 'C', 'B', 'T']);
-const BLOQUE_RONDE = new Set(['#', 'M', 'C', 'B', 'T', 'D']);
+const BLOQUE_CHEMIN = new Set(['#', 'M', 'C', 'B', 'T', 'F']);
+const BLOQUE_RONDE = new Set(['#', 'M', 'C', 'B', 'T', 'D', 'F']);
 
 // ------------------------------ Matériaux -----------------------------
 const plat = (couleur) => new THREE.MeshLambertMaterial({ color: couleur, flatShading: true });

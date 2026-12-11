@@ -306,3 +306,19 @@ export function missionEchouee() {
 export function missionAccomplie() {
   if (pret()) melodie([392, 523, 659, 784, 659, 784], 'square', 0.14);
 }
+
+// Dossier ramassé : froissement de papier + petit carillon
+export function ramasser() {
+  if (!pret()) return;
+  const t = ctx.currentTime;
+  for (let i = 0; i < 3; i++) bruit(t + i * 0.05, { type: 'bandpass', freq: hasard(2500, 4500), q: 0.8, pic: 0.25, duree: 0.06 });
+  ton(t + 0.12, { forme: 'triangle', freq: 880, pic: 0.2, duree: 0.12 });
+  ton(t + 0.24, { forme: 'triangle', freq: 1320, pic: 0.2, duree: 0.3 });
+}
+
+// Tous les objectifs remplis : bip-bip de radio
+export function objectif() {
+  if (!pret()) return;
+  const t = ctx.currentTime;
+  [660, 880, 660, 1100].forEach((f, i) => ton(t + i * 0.13, { forme: 'square', freq: f, pic: 0.12, duree: 0.1 }));
+}

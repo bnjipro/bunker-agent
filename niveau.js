@@ -17,6 +17,10 @@
 //    P  départ du joueur (une seule case P)
 //    G  garde (il fait sa ronde en ligne droite, dans la direction la plus
 //       longue libre autour de lui, jusqu'à 4 cases de chaque côté)
+//    F  dossier secret posé sur une table (il en faut 3 pour la mission)
+//    S  sortie : s'allume quand tous les objectifs sont remplis
+//       (de préférence juste devant une porte : le panneau SORTIE
+//        s'affiche au-dessus de cette porte)
 //
 //  Pas besoin d'indiquer ce qui est « dedans » : le jeu le détecte seul.
 //  Tout ce que l'on peut atteindre depuis P sans franchir de mur ni de
@@ -32,7 +36,7 @@ export const HAUTEUR_MUR = 3.5;   // hauteur sous plafond, en mètres
 export const CARTE = [
   'MMMMMMMMMMMMMMMMMMMMMMMMM',
   'MM ################### TM',
-  'MM #C..CC#C.........B#  M',
+  'MM #C..CC#C........FB#  M',
   'MMT#..L..#...L..G..L.#T M',
   'MM #.G...#..CC.....BB#  M',
   'MM #C...C#..........C# TM',
@@ -40,11 +44,11 @@ export const CARTE = [
   'MMT#..L..G..L.....L..#  M',
   'MM ####D####D####D####T M',
   'MM #CC....C#.#.......#  M',
-  'MM #C..L.CC#L#...L...# TM',
+  'MM #CF.L.CC#L#...L...# TM',
   'MMT#C.C.GCC#G#C..G..C#  M',
-  'MM #CC..CCC#.#CC...BB#  M',
+  'MM #CC..CCC#.#CC..FBB#  M',
   'MM #########D#########T M',
-  'M     T G       G  T    M',
+  'M     T G   S   G  T    M',
   'M  T       C  C      T  M',
   'M     B   CC           TM',
   'M T                T    M',
@@ -72,13 +76,19 @@ export function lireCarte(carte = CARTE) {
   const cases = carte.map((ligne) => ligne.padEnd(largeur, 'M').split(''));
 
   // Case de départ et gardes (leur case redevient du sol)
-  let depart = null;
-  const gardes = [];
+  let depart = null, sortie = null;
+  const gardes = [], dossiers = [];
   cases.forEach((ligne, l) => ligne.forEach((ch, c) => {
     if (ch === 'P') { depart = { col: c, ligne: l }; ligne[c] = ' '; }
     if (ch === 'G') { gardes.push({ col: c, ligne: l }); ligne[c] = '.'; }
+    if (ch === 'S') { sortie = { col: c, ligne: l }; ligne[c] = ' '; }
+    if (ch === 'F') dossiers.push({ col: c, ligne: l });   // reste 'F' : la table bloque le passage
   }));
   if (!depart) throw new Error('niveau.js : il manque la case P (départ du joueur).');
+  if (!sortie) {
+    console.warn('niveau.js : pas de case S (sortie) : la sortie sera au point de départ.');
+    sortie = { ...depart };
+  }
 
   const dansGrille = (c, l) => c >= 0 && l >= 0 && c < largeur && l < hauteur;
   const lettre = (c, l) => (dansGrille(c, l) ? cases[l][c] : 'M');
@@ -99,6 +109,8 @@ export function lireCarte(carte = CARTE) {
     cases,
     depart,
     gardes,
+    dossiers,
+    sortie,
     lettre,
     // Murs, portes et salles du bunker (tout ce qui a un toit)
     dansBunker: (c, l) => dansGrille(c, l) && !exterieur[l][c] && cases[l][c] !== 'M',

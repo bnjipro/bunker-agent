@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { CARTE, TAILLE_CASE as C, HAUTEUR_MUR as H, lireCarte } from './niveau.js';
 import * as son from './son.js';
 import { creerGardes } from './gardes.js';
+import { creerMission, formaterTemps, noter, lireRecord, enregistrerTemps } from './mission.js';
 
 // ------------------------------- Réglages -----------------------------
 const VITESSE_MARCHE = 4.2;      // m/s
@@ -194,8 +195,9 @@ MATIERES.set(mat.lampeCassee, 'metal');
 // ne tester que ceux qui sont autour du joueur.
 const obstaclesParCase = Array.from({ length: niveau.largeur * niveau.hauteur }, () => []);
 
-function ajouterObstacle(x, z, demiX, demiZ) {
-  const b = { minX: x - demiX, maxX: x + demiX, minZ: z - demiZ, maxZ: z + demiZ };
+// basse = true : bloque le passage mais pas la vue (une table)
+function ajouterObstacle(x, z, demiX, demiZ, basse = false) {
+  const b = { minX: x - demiX, maxX: x + demiX, minZ: z - demiZ, maxZ: z + demiZ, basse };
   for (let l = caseDe(b.minZ); l <= caseDe(b.maxZ - 1e-6); l++) {
     for (let c = caseDe(b.minX); c <= caseDe(b.maxX - 1e-6); c++) {
       if (c >= 0 && l >= 0 && c < niveau.largeur && l < niveau.hauteur) {
@@ -521,6 +523,10 @@ const partie = {
   dedans: 0,
   degats: 0,         // intensité de l'écran rouge
   chute: 0,          // animation de la caméra quand on meurt
+  demarree: false,   // false tant que le briefing est affiché
+  temps: 0,          // durée de la mission (pauses non comptées)
+  tirs: 0,           // balles tirées
+  reussis: 0,        // balles qui ont touché un garde
 };
 const etatArme = {
   chargeur: CHARGEUR,
@@ -539,7 +545,14 @@ const gardes = creerGardes({
   deplacerEntite, ligneDeVue,
   blesserJoueur, gardeMort,
 });
-const toutesCibles = cibles.concat(gardes.meshes);   // ce que les balles du joueur peuvent toucher
+// ---------------------------------- Mission ---------------------------
+const mission = creerMission({
+  scene, niveau, C, centre, joueur, son, ajouterObstacle, ligneDeVue,
+  gardesRestants: () => gardes.restants(),
+  totalGardes: () => gardes.gardes.length,
+});
+MATIERES.set(mission.materiaux.table, 'metal');
+const toutesCibles = cibles.concat(gardes.meshes, mission.cibles);   // ce que les balles du joueur peuvent toucher
 
 function enfoncee(...codes) { return codes.some((c) => touches.has(c)); }
 
@@ -583,7 +596,7 @@ function ligneDeVue(x1, z1, x2, z2) {
   for (let k = 0; k < 100; k++) {
     if (c < 0 || l < 0 || c >= niveau.largeur || l >= niveau.hauteur) return false;
     for (const b of obstaclesParCase[l * niveau.largeur + c]) {
-      if (segmentCoupe(b, x1, z1, dx, dz)) return false;
+      if (!b.basse && segmentCoupe(b, x1, z1, dx, dz)) return false;
     }
     if (c === cFin && l === lFin) return true;
     if (tMaxX < tMaxZ) { tMaxX += tDeltaX; c += pasC; } else { tMaxZ += tDeltaZ; l += pasL; }
@@ -671,6 +684,7 @@ function tirer() {
     return;
   }
   etatArme.chargeur--;
+  partie.tirs++;
   etatArme.recul = 1;
   etatArme.flash = 0.05;
   flash.rotation.z = Math.random() * Math.PI;
@@ -744,7 +758,7 @@ function impact(touche) {
   const materiau = Array.isArray(o.material) ? o.material[touche.face.materialIndex] : o.material;
   const garde = o.userData.garde;
   const matiere = garde ? 'chair' : MATIERES.get(materiau) || 'beton';
-  if (garde) gardes.toucher(garde, o.userData.zone, raycaster.ray.direction);
+  if (garde && gardes.toucher(garde, o.userData.zone, raycaster.ray.direction)) partie.reussis++;
   // Normale de la face touchée, dans le repère du monde
   const n = touche.face.normal.clone().applyMatrix3(matrice3.getNormalMatrix(o.matrixWorld)).normalize();
 
@@ -839,7 +853,7 @@ function blesserJoueur(degats) {
 
 function gardeMort() {
   majVie();
-  if (gardes.restants() === 0) finirMission(true);
+  mission.gardeMort();          // la victoire, c'est en atteignant la sortie
 }
 
 function finirMission(victoire) {
@@ -848,11 +862,38 @@ function finirMission(victoire) {
   touches.clear();
   if (victoire) son.missionAccomplie(); else son.missionEchouee();
   const neutralises = gardes.gardes.length - gardes.restants();
+  const precision = partie.tirs ? Math.round(partie.reussis / partie.tirs * 100) : 0;
+  const lignes = [];                                 // [libellé, valeur, classe]
+  if (victoire) {
+    mission.sortieAtteinte();
+    const record = enregistrerTemps(partie.temps);
+    lignes.push(
+      ['Temps', formaterTemps(partie.temps) + (record ? '  ★ NOUVEAU RECORD' : ''), record ? 'nouveau' : ''],
+      ['Meilleur temps', formaterTemps(lireRecord() ?? partie.temps)],
+      ['Précision', `${precision} %  (${partie.reussis} / ${partie.tirs} balles)`],
+      ['Note', noter(partie.temps, precision), 'note'],
+    );
+  } else {
+    lignes.push(
+      ['Gardes neutralisés', `${neutralises} / ${gardes.gardes.length}`],
+      ['Dossiers récupérés', `${mission.etat.ramasses} / ${mission.total}`],
+      ['Temps', formaterTemps(partie.temps)],
+    );
+  }
+  majRecord();
   setTimeout(() => {
     document.getElementById('tamponFin').textContent = victoire ? 'RÉUSSITE' : 'ÉCHEC';
     document.getElementById('tamponFin').classList.toggle('vert', victoire);
-    document.getElementById('titreFin').textContent = victoire ? 'MISSION ACCOMPLIE' : 'MISSION ÉCHOUÉE';
-    document.getElementById('detailFin').textContent = `Gardes neutralisés : ${neutralises} / ${gardes.gardes.length}`;
+    document.getElementById('titreFin').textContent = victoire ? 'MISSION RÉUSSIE' : 'MISSION ÉCHOUÉE';
+    const detail = document.getElementById('detailFin');
+    detail.replaceChildren(...lignes.map(([libelle, valeur, classe]) => {
+      const ligne = document.createElement('p');
+      if (classe) ligne.className = classe;
+      const b = document.createElement('b');
+      b.textContent = valeur;
+      ligne.append(libelle + ' : ', b);
+      return ligne;
+    }));
     ecranFin.classList.remove('cache');
     document.exitPointerLock();
   }, victoire ? 600 : 1300);                         // le temps de voir la chute
@@ -865,11 +906,12 @@ function reinitialiser() {
     lacet: 0, tangage: 0, vx: 0, vz: 0, pas: 0, vie: VIE_JOUEUR,
   });
   Object.assign(etatArme, { chargeur: CHARGEUR, reserve: RESERVE_DEPART, dernierTir: -1, recul: 0, recharge: 0, flash: 0 });
-  Object.assign(partie, { fini: false, degats: 0, chute: 0 });
+  Object.assign(partie, { fini: false, degats: 0, chute: 0, temps: 0, tirs: 0, reussis: 0 });
   for (const t of traces) t.visible = false;
   for (const e of eclats) { e.vie = 0; e.mesh.visible = false; }
   for (const t of tubesLampes) { t.material = mat.lampe; t.userData.lumiere.intensity = 16; }
   gardes.reinitialiser();
+  mission.reinitialiser();
   ecranFin.classList.add('cache');
   majHud();
   majVie();
@@ -877,9 +919,7 @@ function reinitialiser() {
 
 document.getElementById('rejouer').addEventListener('click', () => {
   reinitialiser();
-  son.demarrerSon();
-  const demande = renderer.domElement.requestPointerLock();
-  if (demande && demande.catch) demande.catch(() => {});
+  capturerSouris();
 });
 
 // Lumière et brouillard s'adaptent : clair dehors, sombre dedans
@@ -903,6 +943,7 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   const lettre = e.key.toLowerCase();               // e.key : la lettre imprimée (marche en AZERTY et QWERTY)
   if (lettre === 'r' && partie.active && !partie.fini) recharger();
+  if (lettre === 'e' && partie.active && !partie.fini && joueur.vie > 0) mission.ramasser();
   if (lettre === 'm') document.getElementById('sonCoupe').hidden = !son.basculerSon();
 });
 
@@ -913,21 +954,35 @@ document.addEventListener('mousedown', (e) => {
 addEventListener('keyup', (e) => touches.delete(e.code));
 addEventListener('blur', () => touches.clear());
 
-ecran.addEventListener('click', () => {
+function capturerSouris() {
   son.demarrerSon();                                // le son n'est permis qu'après un clic
   const demande = renderer.domElement.requestPointerLock();
   // Le navigateur refuse parfois juste après Échap : on réessaiera au prochain clic
   if (demande && demande.catch) demande.catch(() => {});
+}
+
+// Briefing : seul le bouton « Commencer » lance la mission
+function majRecord() {
+  const record = lireRecord();
+  document.getElementById('recordBriefing').textContent =
+    record === null ? 'Meilleur temps : aucun' : `Meilleur temps : ${formaterTemps(record)}`;
+}
+majRecord();
+document.getElementById('commencer').addEventListener('click', (e) => {
+  e.stopPropagation();
+  partie.demarree = true;
+  document.getElementById('briefing').hidden = true;
+  document.getElementById('pause').hidden = false;
+  ecran.classList.remove('briefing');
+  capturerSouris();
 });
+// Pause : un clic n'importe où reprend
+ecran.addEventListener('click', () => { if (partie.demarree) capturerSouris(); });
 
 document.addEventListener('pointerlockchange', () => {
   partie.active = document.pointerLockElement === renderer.domElement;
   ecran.classList.toggle('cache', partie.active || partie.fini);
-  if (!partie.active && !partie.fini) {
-    touches.clear();
-    document.getElementById('titreEcran').textContent = 'Mission en pause';
-    document.getElementById('texteAction').textContent = '▶ Clique pour reprendre';
-  }
+  if (!partie.active && !partie.fini) touches.clear();
 });
 
 document.addEventListener('mousemove', (e) => {
@@ -950,7 +1005,12 @@ const horloge = new THREE.Clock();
 function boucle() {
   const dt = Math.min(horloge.getDelta(), 0.05);   // pas trop grand : pas de traversée de murs
   const temps = horloge.elapsedTime;
-  if (partie.active && !partie.fini) gardes.mettreAJour(dt);   // le monde est figé en pause
+  const enJeu = partie.active && !partie.fini;
+  if (enJeu) {                                      // le monde (et le chrono) est figé en pause
+    gardes.mettreAJour(dt);
+    partie.temps += dt;
+  }
+  if (mission.mettreAJour(dt, temps, enJeu && joueur.vie > 0)) finirMission(true);
   mettreAJourJoueur(dt);
   mettreAJourArme(dt);
   partie.degats *= Math.exp(-3 * dt);
@@ -970,7 +1030,7 @@ boucle();
 // Pour le débogage dans la console : __jeu.joueur, __jeu.placer(col, ligne, angleEnDegrés)…
 window.__jeu = {
   joueur, partie, touches, niveau, scene, etatArme, tirer, recharger,
-  gardes, blesserJoueur, reinitialiser, ligneDeVue,
+  gardes, mission, blesserJoueur, reinitialiser, ligneDeVue, finirMission,
   placer(col, ligne, angle = 0, tangage = 0) {
     joueur.x = centre(col); joueur.z = centre(ligne);
     joueur.lacet = THREE.MathUtils.degToRad(angle);
