@@ -1,0 +1,53 @@
+# Bunker Agent
+
+Jeu de tir à la première personne original dans le navigateur, ambiance agent secret
+années 90 : graphismes low-poly, textures en gros pixels, rendu en basse résolution.
+
+## Stack
+- HTML + CSS + JavaScript (modules ES), **aucune installation, pas de npm**.
+- Three.js 0.170.0 chargé depuis le CDN jsDelivr via une *import map* dans `index.html`
+  (`import * as THREE from 'three'`).
+
+## Fichiers
+- `index.html` : page, import map, viseur, écran de départ / pause, message d'erreur si le module ne démarre pas.
+- `style.css` : plein écran, rendu pixelisé (`image-rendering: pixelated`), viseur, écran « dossier top secret ».
+- `niveau.js` : **la carte** (grille de caractères `CARTE`, légende en commentaire en haut du fichier),
+  `TAILLE_CASE` (4 m), `HAUTEUR_MUR`, et `lireCarte()` qui analyse la grille. Aucun lien avec Three.js.
+- `jeu.js` : tout le reste (rendu, construction du niveau, textures, collisions, contrôles, arme, neige, boucle).
+
+## Lancer le jeu
+Le double-clic sur `index.html` ne marche pas (modules ES bloqués en `file://`) :
+
+```sh
+cd ~/Projets/bunker-agent
+python3 -m http.server 8000
+# puis ouvrir http://localhost:8000
+```
+
+## État actuel (étape 1 : niveau « bunker dans la neige »)
+- Extérieur enneigé entouré de rochers (`M`), sapins, caisses, barils, neige qui tombe.
+- Bunker en béton : couloir d'entrée, couloir principal, 4 salles (armurerie, salle de contrôle,
+  entrepôt, dortoir), portes ouvertes, caisses, lampes au plafond (PointLight).
+- **Dedans / dehors est détecté automatiquement** par `lireCarte()` : remplissage depuis la case `P`,
+  arrêté par `#`, `M` et `D`. Ce qui n'est pas atteint est dans le bunker (toit, sol en béton, pas de neige).
+- Portes `D` : placées dans un mur ; l'orientation est déduite des murs voisins. Montants + linteau +
+  battant ouvert (tous avec collision).
+- Contrôles : clic → verrouillage du pointeur ; souris pour regarder ; `e.code` KeyW/KeyA/KeyS/KeyD
+  (= Z Q S D sur AZERTY, W A S D sur QWERTY) + flèches ; Maj pour courir ; Échap = pause.
+- Collisions : chaque obstacle est un rectangle vu du dessus, rangé par case (`obstaclesParCase`).
+  Le joueur est un carré de côté `2 × RAYON_JOUEUR`, résolu axe par axe (glisse le long des murs).
+  Une `MARGE` évite les erreurs d'arrondi (sinon le joueur pouvait traverser un mur).
+- Arme (pistolet à silencieux + main + manche de smoking) dessinée dans une 2e scène (`sceneArme`)
+  après `clearDepth()` : elle ne rentre jamais dans les murs. Balancement selon les pas.
+- Neige : `Points` dans un carré de ±`ZONE_NEIGE` m qui suit le joueur ; les flocons disparaissent
+  sur le toit du bunker. Brouillard et lumière ambiante s'assombrissent quand on entre.
+- Décor aléatoire mais **déterministe** (`creerHasard(1990)`) : même placement à chaque chargement.
+
+## Conventions
+- Code et commentaires en français.
+- Réglages (vitesses, sensibilité, `ECHELLE_RENDU`, neige, couleurs) en haut de `jeu.js`.
+- `window.__jeu` pour le débogage : `__jeu.placer(col, ligne, angleDegrés)`, `__jeu.joueur`,
+  `__jeu.partie.active`, `__jeu.touches` (un `Set` de codes de touches, utile pour simuler des appuis).
+
+## Pistes pour la suite
+Tir (impacts, recul, munitions), ennemis, portes qui s'ouvrent, sons, objectifs de mission, HUD.

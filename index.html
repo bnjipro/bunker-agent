@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bunker Agent</title>
+  <!-- Police style terminal années 90 (Google Fonts) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=VT323&display=swap">
+  <link rel="stylesheet" href="style.css">
+  <!-- Three.js chargé depuis un CDN via une import map (aucune installation) -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- Le canvas du jeu est ajouté ici par jeu.js -->
+
+  <!-- Viseur au centre de l'écran -->
+  <div id="viseur"></div>
+
+  <!-- Écran de départ / pause -->
+  <div id="ecran" class="ecran">
+    <div class="dossier">
+      <p class="tampon">TOP SECRET</p>
+      <h1>BUNKER AGENT</h1>
+      <p class="mission" id="titreEcran">Mission 1 — Bunker dans la neige</p>
+      <p class="action" id="texteAction">▶ Clique pour commencer</p>
+      <ul class="aide">
+        <li><b>Souris</b> regarder</li>
+        <li><b>Z Q S D</b> ou <b>flèches</b> se déplacer</li>
+        <li><b>Maj</b> courir</li>
+        <li><b>Échap</b> pause</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- Affiché si le jeu ne démarre pas (ouvert en file:// ou pas d'internet) -->
+  <div id="erreur" hidden>
+    <p>Le jeu n'a pas pu démarrer.</p>
+    <p>Lance-le avec un serveur local :<br><code>python3 -m http.server 8000</code><br>
+       puis ouvre <code>http://localhost:8000</code> (connexion internet nécessaire pour Three.js).</p>
+  </div>
+
+  <script type="module" src="jeu.js"></script>
+  <script>
+    // Si le module n'a pas démarré au bout de 5 s, on affiche l'aide
+    setTimeout(function () {
+      if (!window.__jeu) document.getElementById('erreur').hidden = false;
+    }, 5000);
+  </script>
+</body>
+</html>
